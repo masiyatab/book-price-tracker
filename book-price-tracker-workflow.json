@@ -1,0 +1,563 @@
+{
+  "name": "AI Book Price Tracker - Bangladesh",
+  "nodes": [
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1MZwyr0YufossteSBwU8M7k2VJCn0vK22MvD3GW8sHbQ",
+          "mode": "list",
+          "cachedResultName": "AI Book Price Tracker BD",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1MZwyr0YufossteSBwU8M7k2VJCn0vK22MvD3GW8sHbQ/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Books",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1MZwyr0YufossteSBwU8M7k2VJCn0vK22MvD3GW8sHbQ/edit#gid=0"
+        },
+        "options": {}
+      },
+      "id": "1a959124-9d11-4517-ad49-7af32285e276",
+      "name": "Read Books from Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        16
+      ],
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "8v7K1x0maow1rRql",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().filter(item => {\n  const v = String(item.json.active ?? '').trim().toLowerCase();\n  return ['true', 'yes', '1', 'active'].includes(v);\n});"
+      },
+      "id": "4135e3e4-f15c-43c8-a4b4-3c5efe06aaad",
+      "name": "Filter Active Books",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const clean = (v) => {\n  const n = parseFloat(String(v ?? '').replace(/[^0-9.\\-]/g, ''));\n  return Number.isFinite(n) ? n : 0;\n};\n\nreturn $input.all().map(item => {\n  const d = item.json;\n  const current = clean(d.current_price);\n  const previous = clean(d.previous_price);\n  const regular = clean(d.regular_price);\n  const change = previous > 0 ? ((current - previous) / previous) * 100 : 0;\n  const discount = regular > 0 ? ((regular - current) / regular) * 100 : 0;\n\n  return { json: {\n    ...d,\n    current_price_clean: current,\n    previous_price_clean: previous,\n    regular_price_clean: regular,\n    change_percent: Math.round(change * 100) / 100,\n    discount_percent: Math.round(discount * 100) / 100,\n    prompt: `You are analyzing a book price in a Bangladesh online marketplace.\nReply ONLY in the requested JSON format. Do not invent price, stock or delivery information.\nBook: ${d.book_title}\nAuthor: ${d.author || '-'}\nPublisher: ${d.publisher || '-'}\nCategory: ${d.category || '-'}\nMarketplace: ${d.marketplace || '-'}\nURL: ${d.url || '-'}\nRegular price: ${regular} BDT\nCurrent price: ${current} BDT\nPrevious price: ${previous} BDT\nDiscount from regular price: ${discount.toFixed(2)}%\nChange from previous price: ${change.toFixed(2)}%\nNotes: ${d.notes || '-'}\nDecide the status, give a short recommendation in Bengali (buy now / wait / compare with another marketplace), and write a 1-2 line summary in Bengali.`\n  }};\n});"
+      },
+      "id": "43e14657-dc97-4659-ac65-835795fb26fb",
+      "name": "4. Code - Clean Price & Build Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        656,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.prompt }}",
+        "hasOutputParser": true,
+        "batching": {
+          "batchSize": 1,
+          "delayBetweenBatches": 15000
+        }
+      },
+      "id": "0f8fc267-9bcc-4d8b-b26e-9fe2496fefc7",
+      "name": "Gemini AI - Book Price Analysis",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.7,
+      "position": [
+        848,
+        16
+      ],
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "maxTries": 5
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {}
+      },
+      "id": "3d87d0e0-e8da-4519-8b67-5bcdf072883e",
+      "name": "Google Gemini Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        848,
+        256
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "VgtO6lQYpcwt4cPD",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"book_title\": {\n      \"type\": \"string\"\n    },\n    \"status\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"price_drop\",\n        \"price_increase\",\n        \"no_change\",\n        \"good_deal\"\n      ]\n    },\n    \"recommendation\": {\n      \"type\": \"string\"\n    },\n    \"summary_bn\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"book_title\",\n    \"status\",\n    \"recommendation\",\n    \"summary_bn\"\n  ]\n}"
+      },
+      "id": "c94ec5c3-3561-4dd9-a929-032a0ed0d702",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        992,
+        256
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const source = $('4. Code - Clean Price & Build Prompt').all();\n\n// Status is decided by fixed rules, NOT by the AI, so every run is consistent:\n// good_deal      = discount >= 25% OR price dropped >= 5% from previous\n// price_drop     = price dropped, but less than 5%\n// price_increase = price went up\n// no_change      = same as previous check\n// The AI only writes the Bengali summary.\nreturn $input.all().map((item, i) => {\n  const ai = item.json.output ?? item.json;\n  const src = source[i]?.json ?? {};\n  const change = Number(src.change_percent ?? 0);\n  const discount = Number(src.discount_percent ?? 0);\n\n  const status =\n    discount >= 25 || change <= -5 ? 'good_deal' :\n    change < 0 ? 'price_drop' :\n    change > 0 ? 'price_increase' : 'no_change';\n\n  const recommendation =\n    status === 'good_deal' ? 'এখনই কিনুন, ভালো ছাড় চলছে' :\n    status === 'price_drop' ? 'দাম কমেছে, কিনতে পারেন অথবা আরেকটু অপেক্ষা করুন' :\n    status === 'price_increase' ? 'দাম বেড়েছে, অপেক্ষা করুন বা অন্য marketplace দেখুন' :\n    'দাম অপরিবর্তিত, অন্য marketplace-এর সঙ্গে তুলনা করুন';\n\n  return { json: {\n    checked_at: new Date().toLocaleString('en-GB', { timeZone: 'Asia/Dhaka' }),\n    book_title: src.book_title || ai.book_title || '',\n    author: src.author || '',\n    marketplace: src.marketplace || '',\n    url: src.url || '',\n    regular_price: src.regular_price_clean ?? '',\n    current_price: src.current_price_clean ?? '',\n    previous_price: src.previous_price_clean ?? '',\n    discount_percent: discount,\n    change_percent: change,\n    status,\n    recommendation,\n    summary: ai.summary_bn || ''\n  }};\n});"
+      },
+      "id": "f7773190-fc5b-48b4-9020-2eee8865e4c6",
+      "name": "Parse AI JSON & Final Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1184,
+        16
+      ],
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1MZwyr0YufossteSBwU8M7k2VJCn0vK22MvD3GW8sHbQ",
+          "mode": "list",
+          "cachedResultName": "AI Book Price Tracker BD",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1MZwyr0YufossteSBwU8M7k2VJCn0vK22MvD3GW8sHbQ/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 957376891,
+          "mode": "list",
+          "cachedResultName": "Price History",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1MZwyr0YufossteSBwU8M7k2VJCn0vK22MvD3GW8sHbQ/edit#gid=957376891"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "checked_at": "={{ $json.checked_at }}",
+            "book_title": "={{ $json.book_title }}",
+            "author": "={{ $json.author }}",
+            "marketplace": "={{ $json.marketplace }}",
+            "url": "={{ $json.url }}",
+            "regular_price": "={{ $json.regular_price }}",
+            "current_price": "={{ $json.current_price }}",
+            "previous_price": "={{ $json.previous_price }}",
+            "discount_percent": "={{ $json.discount_percent }}",
+            "change_percent": "={{ $json.change_percent }}",
+            "status": "={{ $json.status }}",
+            "recommendation": "={{ $json.recommendation }}",
+            "summary": "={{ $json.summary }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "checked_at",
+              "displayName": "checked_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "book_title",
+              "displayName": "book_title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "author",
+              "displayName": "author",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "marketplace",
+              "displayName": "marketplace",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "url",
+              "displayName": "url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "regular_price",
+              "displayName": "regular_price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "current_price",
+              "displayName": "current_price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "previous_price",
+              "displayName": "previous_price",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "discount_percent",
+              "displayName": "discount_percent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "change_percent",
+              "displayName": "change_percent",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "recommendation",
+              "displayName": "recommendation",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "summary",
+              "displayName": "summary",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "5130c5ed-e92a-4be4-ac53-127970f4bf69",
+      "name": "Save to Price History",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1360,
+        16
+      ],
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "8v7K1x0maow1rRql",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $('Parse AI JSON & Final Status').all().map(i => i.json);\nconst date = new Date().toLocaleDateString('en-GB', { timeZone: 'Asia/Dhaka' });\n\nconst esc = (v) => String(v ?? '')\n  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')\n  .replace(/\"/g, '&quot;');\n\nconst STATUS = {\n  good_deal:      { label: 'ভালো অফার',   color: '#137333', bg: '#e6f4ea' },\n  price_drop:     { label: 'দাম কমেছে',   color: '#b06000', bg: '#fef7e0' },\n  price_increase: { label: 'দাম বেড়েছে', color: '#a50e0e', bg: '#fce8e6' },\n  no_change:      { label: 'অপরিবর্তিত',  color: '#5f6368', bg: '#f1f3f4' }\n};\n\n// Cheapest listing per book (comparison inside this existing node, no extra node).\nconst bestByBook = {};\nfor (const r of rows) {\n  const key = String(r.book_title || '').trim().toLowerCase();\n  if (!key) continue;\n  if (!bestByBook[key] || Number(r.current_price) < Number(bestByBook[key].current_price)) {\n    bestByBook[key] = r;\n  }\n}\nconst bestRows = Object.values(bestByBook)\n  .sort((a, b) => Number(b.discount_percent) - Number(a.discount_percent));\n\nconst counts = { good_deal: 0, price_drop: 0, price_increase: 0, no_change: 0 };\nfor (const r of rows) if (counts[r.status] !== undefined) counts[r.status]++;\n\nconst bestHtml = bestRows.map(r => {\n  const saving = Number(r.regular_price) - Number(r.current_price);\n  const link = r.url ? ` <a href=\"${esc(r.url)}\">কিনুন</a>` : '';\n  return `<li><b>${esc(r.book_title)}</b> — সবচেয়ে সস্তা <b>${esc(r.marketplace)}</b>-এ: ${r.current_price} BDT (${r.discount_percent}% ছাড়, সাশ্রয় ${saving} BDT)${link}</li>`;\n}).join('');\n\nconst changeCell = (r) => {\n  const c = Number(r.change_percent);\n  if (c < 0) return `<span style=\"color:#137333\">▼ ${Math.abs(c)}%</span>`;\n  if (c > 0) return `<span style=\"color:#a50e0e\">▲ ${c}%</span>`;\n  return '—';\n};\n\nconst tr = rows.map(r => {\n  const s = STATUS[r.status] || STATUS.no_change;\n  const book = r.url\n    ? `<a href=\"${esc(r.url)}\">${esc(r.book_title)}</a>`\n    : esc(r.book_title);\n  return `\n  <tr>\n    <td>${book}</td>\n    <td>${esc(r.author)}</td>\n    <td>${esc(r.marketplace)}</td>\n    <td><b>${r.current_price} BDT</b></td>\n    <td>${r.discount_percent}%</td>\n    <td>${changeCell(r)}</td>\n    <td><span style=\"color:${s.color};background:${s.bg};padding:2px 8px;border-radius:10px;white-space:nowrap\">${s.label}</span></td>\n    <td>${esc(r.recommendation)}</td>\n    <td>${esc(r.summary)}</td>\n  </tr>`;\n}).join('');\n\nreturn [{ json: {\n  subject: `AI Book Price Report BD - ${date} (${rows.length} listings, ${counts.good_deal} good deals)`,\n  html: `<h2>AI Book Price Report - Bangladesh - ${date}</h2>\n  <p>মোট ${rows.length}টি লিস্টিং: ভালো অফার ${counts.good_deal}টি, দাম কমেছে ${counts.price_drop}টি, দাম বেড়েছে ${counts.price_increase}টি, অপরিবর্তিত ${counts.no_change}টি।</p>\n  <h3>প্রতি বইয়ের সেরা অফার</h3>\n  <ul>${bestHtml}</ul>\n  <table border=\"1\" cellpadding=\"8\" cellspacing=\"0\" style=\"border-collapse:collapse;font-family:sans-serif;font-size:14px\">\n    <tr style=\"background:#f1f3f4\"><th>Book</th><th>Author</th><th>Marketplace</th><th>Current Price</th><th>Discount</th><th>Change</th><th>Status</th><th>পরামর্শ</th><th>Summary</th></tr>\n    ${tr}\n  </table>`\n}}];"
+      },
+      "id": "a8799eba-b932-49fd-914a-aa148721885b",
+      "name": "Build Email Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1584,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "apusunil7@gmail.com",
+        "subject": "={{ $json.subject }}",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "c385d088-2351-4f11-b1ac-bae2a9544784",
+      "name": "Send Email Report",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1808,
+        16
+      ],
+      "webhookId": "41b6bb84-f6e3-49a1-9de0-03f8d1cb9a78",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "maxTries": 3,
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "wddKuEjjZa8AkwaC",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 11
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -32,
+        16
+      ],
+      "id": "7ceb0ae0-b257-4a4f-95b9-ed690c26a769",
+      "name": "Schedule Trigger",
+      "retryOnFail": false,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1
+            }
+          },
+          "response": {
+            "response": {
+              "responseFormat": "text",
+              "outputPropertyName": "page_html"
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        816,
+        -208
+      ],
+      "id": "f153ed4e-9be5-4a52-ae7e-75a450a052f8",
+      "name": "HTTP Request",
+      "retryOnFail": true,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const source = $('Filter Active Books').all();\nconst bn = s => String(s ?? '').replace(/[০-৯]/g, c => '০১২৩৪৫৬৭৮৯'.indexOf(c));\nconst num = s => { const n = parseFloat(bn(s).replace(/[^0-9.]/g, '')); return Number.isFinite(n) && n > 0 ? n : null; };\n\nreturn $input.all().map((item, i) => {\n  const book = { ...(source[i]?.json ?? {}) };\n  const html = String(item.json.page_html ?? '');\n  const text = bn(html.replace(/<script[\\s\\S]*?<\\/script>/gi, ' ')\n                      .replace(/<style[\\s\\S]*?<\\/style>/gi, ' ')\n                      .replace(/<[^>]+>/g, ' ')\n                      .replace(/&nbsp;/g, ' ')\n                      .replace(/\\s+/g, ' '));\n  const shop = String(book.marketplace ?? '').toLowerCase();\n  let current = null, regular = null;\n\n  if (shop.includes('rokomari')) {\n    let m = text.match(/TK\\.\\s*([0-9,]+)\\s+You Save TK\\.\\s*[0-9,]+\\s*\\([0-9]+%\\)\\s*TK\\.\\s*([0-9,]+)/i);\n    if (m) { current = num(m[1]); regular = num(m[2]); }\n    if (!current) { m = text.match(/TK\\.\\s*([0-9,]+)/i); if (m) current = num(m[1]); }\n  } else if (shop.includes('wafilife')) {\n    let m = text.match(/([0-9,]+)\\s*৳\\s*([0-9,]+)\\s*৳/);\n    if (m) { current = num(m[1]); regular = num(m[2]); }\n    if (!current) { m = text.match(/\"price\"\\s*:\\s*\"?([0-9.]+)/i); if (m) current = num(m[1]); }\n  } else if (shop.includes('boibazar')) {\n    let m = text.match(/বইবাজার মূল্য\\s*:\\s*৳\\s*([0-9,]+)/);\n    if (m) current = num(m[1]);\n    m = text.match(/মুদ্রিত মূল্য\\s*:\\s*৳\\s*([0-9,]+)/);\n    if (m) regular = num(m[1]);\n  }\n  if (!current) {\n    let m = html.match(/\"price\"\\s*:\\s*\"?([0-9.]+)/i) || text.match(/৳\\s*([0-9,]+)/);\n    if (m) current = num(m[1]);\n  }\n\n  const fetched = current !== null;\n  return { json: {\n    ...book,\n    sheet_current_price: book.current_price,\n    current_price: fetched ? current : book.current_price,\n    regular_price: regular ?? book.regular_price,\n    price_source: fetched ? 'live_page' : 'sheet_fallback'\n  }};\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1104,
+        -208
+      ],
+      "id": "00f4fb57-e75c-47e9-9c49-a2f8d4d09ad2",
+      "name": "HTML Extraction - Extract Price"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Read Books from Sheet": {
+      "main": [
+        [
+          {
+            "node": "Filter Active Books",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Active Books": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4. Code - Clean Price & Build Prompt": {
+      "main": [
+        [
+          {
+            "node": "Gemini AI - Book Price Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini AI - Book Price Analysis": {
+      "main": [
+        [
+          {
+            "node": "Parse AI JSON & Final Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Gemini AI - Book Price Analysis",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Gemini AI - Book Price Analysis",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI JSON & Final Status": {
+      "main": [
+        [
+          {
+            "node": "Save to Price History",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Price History": {
+      "main": [
+        [
+          {
+            "node": "Build Email Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Email Report": {
+      "main": [
+        [
+          {
+            "node": "Send Email Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Read Books from Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "HTML Extraction - Extract Price",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML Extraction - Extract Price": {
+      "main": [
+        [
+          {
+            "node": "4. Code - Clean Price & Build Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "a8740ca6-87be-4369-b5be-99fa21484785",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "3f3f4da7bcf3d5e7067bbad84a5bb2002c69ea22ae5c1f73d079eeb4ecf1b547"
+  },
+  "nodeGroups": [],
+  "id": "Yq2OfXpmJPvvKMQS",
+  "tags": []
+}
